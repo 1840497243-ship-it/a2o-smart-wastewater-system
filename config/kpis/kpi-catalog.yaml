@@ -1,0 +1,403 @@
+version: 1.0.0
+name: a2o-kpi-catalog
+description: >
+  KPI catalog for plant, process-stage, parallel-unit, and zone-slice analysis
+  in A2O wastewater treatment systems.
+
+categories:
+  - load
+  - reaction
+  - separation
+  - energy
+  - stability
+  - operations
+
+kpis:
+  - id: plant_influent_flow
+    name: 全厂进水流量
+    category: load
+    level: plant
+    unit: m3/d
+    aggregation: avg_15m
+    purpose: Observe incoming hydraulic load.
+    required_signals:
+      - influent_flow
+
+  - id: plant_effluent_compliance_rate
+    name: 全厂达标率
+    category: stability
+    level: plant
+    unit: pct
+    aggregation: daily
+    purpose: Measure daily compliance stability.
+    formula: compliant_samples / total_samples * 100
+    required_signals:
+      - effluent_cod
+      - effluent_nh4_n
+      - effluent_tn
+      - effluent_tp
+
+  - id: plant_specific_energy
+    name: 单位水量电耗
+    category: energy
+    level: plant
+    unit: kWh_per_m3
+    aggregation: daily
+    purpose: Track whole-plant energy efficiency.
+    formula: total_energy_kwh / treated_flow_m3
+    required_signals:
+      - total_energy_kwh
+      - effluent_flow
+
+  - id: plant_pollutant_removal_energy
+    name: 单位污染物削减电耗
+    category: energy
+    level: plant
+    unit: kWh_per_kg_removed
+    aggregation: daily
+    purpose: Relate energy consumption to treatment effect.
+    formula: total_energy_kwh / removed_pollutant_kg
+    required_signals:
+      - total_energy_kwh
+      - influent_cod
+      - effluent_cod
+      - influent_flow
+
+  - id: stage_removal_contribution
+    name: 工艺段去除贡献率
+    category: reaction
+    level: process_stage
+    unit: pct
+    aggregation: daily
+    purpose: Identify bottleneck or underperforming stages.
+    formula: stage_removed_mass / total_removed_mass * 100
+    required_signals:
+      - stage_inlet_quality
+      - stage_outlet_quality
+      - stage_flow
+
+  - id: stage_load_intensity
+    name: 工艺段负荷强度
+    category: load
+    level: process_stage
+    unit: kg_per_d
+    aggregation: hourly
+    purpose: Evaluate process-stage stress level.
+    formula: concentration * flow * factor
+    required_signals:
+      - stage_inlet_quality
+      - stage_flow
+
+  - id: unit_load_balance_index
+    name: 平行单元负荷均衡指数
+    category: load
+    level: parallel_unit
+    unit: ratio
+    aggregation: hourly
+    purpose: Compare whether hydraulic or pollutant loads are evenly distributed.
+    formula: unit_load / peer_group_average_load
+    required_signals:
+      - unit_flow
+      - unit_influent_quality
+
+  - id: unit_energy_intensity
+    name: 平行单元单位水量电耗
+    category: energy
+    level: parallel_unit
+    unit: kWh_per_m3
+    aggregation: daily
+    purpose: Detect peer-line energy gaps.
+    formula: unit_energy_kwh / unit_treated_flow_m3
+    required_signals:
+      - unit_energy_kwh
+      - unit_flow
+
+  - id: unit_stability_score
+    name: 平行单元稳定性评分
+    category: stability
+    level: parallel_unit
+    unit: score
+    aggregation: daily
+    purpose: Summarize process stability under changing load.
+    formula: weighted_score_of_quality_variance_and_alerts
+    required_signals:
+      - unit_effluent_quality
+      - alert_count
+
+  - id: unit_peer_deviation_score
+    name: 平行单元同工况偏差分数
+    category: operations
+    level: parallel_unit
+    unit: score
+    aggregation: hourly
+    purpose: Highlight unusual behavior relative to peer units.
+    formula: zscore_across_peer_group_under_same_scenario
+    required_signals:
+      - unit_flow
+      - unit_energy_kwh
+      - unit_effluent_quality
+      - scenario_label
+
+  - id: anaerobic_do_guard
+    name: 厌氧段溶解氧守护指标
+    category: reaction
+    level: zone_slice
+    zone_type: anaerobic
+    unit: mg_per_L
+    aggregation: avg_15m
+    purpose: Confirm anaerobic conditions are maintained.
+    recommended_threshold:
+      upper: 0.2
+    required_signals:
+      - zone_do
+
+  - id: anaerobic_orp_window
+    name: 厌氧段 ORP 窗口
+    category: reaction
+    level: zone_slice
+    zone_type: anaerobic
+    unit: mV
+    aggregation: avg_15m
+    purpose: Observe whether anaerobic redox conditions are valid.
+    required_signals:
+      - zone_orp
+
+  - id: anaerobic_nitrate_intrusion
+    name: 厌氧段带硝风险指数
+    category: reaction
+    level: zone_slice
+    zone_type: anaerobic
+    unit: score
+    aggregation: hourly
+    purpose: Detect nitrate carryover into the anaerobic zone.
+    formula: weighted_score_of_no3_n_and_return_flow_conditions
+    required_signals:
+      - zone_no3_n
+      - internal_recycle_flow
+      - ras_flow
+
+  - id: anaerobic_hydraulic_retention
+    name: 厌氧段停留时间
+    category: load
+    level: zone_slice
+    zone_type: anaerobic
+    unit: h
+    aggregation: hourly
+    purpose: Ensure sufficient anaerobic contact time.
+    formula: active_volume_m3 / hourly_flow_m3h
+    required_signals:
+      - unit_flow
+
+  - id: phosphorus_release_indicator
+    name: 厌氧段释磷指示量
+    category: reaction
+    level: zone_slice
+    zone_type: anaerobic
+    unit: mg_per_L
+    aggregation: shift
+    purpose: Assess whether phosphorus release tendency is present.
+    formula: anaerobic_outlet_tp - anaerobic_inlet_tp
+    required_signals:
+      - anaerobic_inlet_tp
+      - anaerobic_outlet_tp
+
+  - id: anoxic_do_guard
+    name: 缺氧段溶解氧守护指标
+    category: reaction
+    level: zone_slice
+    zone_type: anoxic
+    unit: mg_per_L
+    aggregation: avg_15m
+    purpose: Prevent oxygen carryover that suppresses denitrification.
+    recommended_threshold:
+      upper: 0.5
+    required_signals:
+      - zone_do
+
+  - id: internal_recycle_ratio
+    name: 内回流比
+    category: operations
+    level: zone_slice
+    zone_type: anoxic
+    unit: ratio
+    aggregation: hourly
+    purpose: Observe whether nitrate return is in a controllable range.
+    formula: internal_recycle_flow / influent_flow
+    required_signals:
+      - internal_recycle_flow
+      - influent_flow
+
+  - id: carbon_to_nitrate_proxy
+    name: 缺氧段碳硝匹配代理指标
+    category: reaction
+    level: zone_slice
+    zone_type: anoxic
+    unit: ratio
+    aggregation: shift
+    purpose: Estimate whether denitrification carbon is sufficient.
+    formula: available_cod_proxy / no3_n_load
+    required_signals:
+      - available_cod_proxy
+      - zone_no3_n
+      - zone_flow
+
+  - id: denitrification_efficiency_proxy
+    name: 缺氧段反硝化效率代理指标
+    category: reaction
+    level: zone_slice
+    zone_type: anoxic
+    unit: pct
+    aggregation: hourly
+    purpose: Measure nitrate reduction effectiveness.
+    formula: (anoxic_inlet_no3 - anoxic_outlet_no3) / anoxic_inlet_no3 * 100
+    required_signals:
+      - anoxic_inlet_no3
+      - anoxic_outlet_no3
+
+  - id: mixer_availability
+    name: 缺氧段搅拌可用率
+    category: operations
+    level: zone_slice
+    zone_type: anoxic
+    unit: pct
+    aggregation: daily
+    purpose: Verify the zone remains mixed without unintended aeration bias.
+    formula: available_mixer_runtime / planned_runtime * 100
+    required_signals:
+      - mixer_run_state
+
+  - id: oxic_do_profile_balance
+    name: 好氧段 DO 剖面均衡指数
+    category: reaction
+    level: zone_slice
+    zone_type: oxic
+    unit: score
+    aggregation: hourly
+    purpose: Detect front-middle-rear aeration imbalance.
+    formula: spread_score_of_front_mid_rear_do
+    required_signals:
+      - oxic_front_do
+      - oxic_mid_do
+      - oxic_rear_do
+
+  - id: ammonia_oxidation_margin
+    name: 好氧段氨氮氧化裕量
+    category: reaction
+    level: zone_slice
+    zone_type: oxic
+    unit: score
+    aggregation: hourly
+    purpose: Estimate whether current aeration can maintain nitrification.
+    formula: do_and_temperature_adjusted_margin_against_nh4_n
+    required_signals:
+      - zone_do
+      - zone_nh4_n
+      - mixed_liquor_temperature
+
+  - id: aeration_efficiency_index
+    name: 曝气效率指数
+    category: energy
+    level: zone_slice
+    zone_type: oxic
+    unit: score
+    aggregation: hourly
+    purpose: Compare oxygen supply effort with ammonia removal outcome.
+    formula: nh4_removed_per_kwh_aeration
+    required_signals:
+      - aeration_energy_kwh
+      - oxic_inlet_nh4_n
+      - oxic_outlet_nh4_n
+
+  - id: blower_specific_energy
+    name: 风机比能耗
+    category: energy
+    level: zone_slice
+    zone_type: oxic
+    unit: kWh_per_kg_oxygen_or_proxy
+    aggregation: hourly
+    purpose: Track blower loading and identify saving potential.
+    formula: blower_energy_kwh / oxygen_supply_proxy
+    required_signals:
+      - blower_energy_kwh
+      - air_flow_or_do_proxy
+
+  - id: srt_estimate
+    name: 污泥龄估算
+    category: stability
+    level: process_stage
+    unit: d
+    aggregation: daily
+    purpose: Support nitrification stability analysis.
+    formula: system_solids_inventory / solids_wasted_per_day
+    required_signals:
+      - mlss
+      - reactor_volume
+      - waste_sludge_flow
+      - waste_sludge_ss
+
+  - id: clarifier_surface_loading
+    name: 二沉池表面负荷
+    category: load
+    level: parallel_unit
+    unit: m3_per_m2h
+    aggregation: hourly
+    purpose: Estimate settling stress.
+    formula: clarifier_flow / clarifier_surface_area
+    required_signals:
+      - clarifier_flow
+
+  - id: sludge_blanket_risk
+    name: 污泥界面风险指数
+    category: separation
+    level: parallel_unit
+    unit: score
+    aggregation: hourly
+    purpose: Detect rising blanket or washout risk.
+    formula: weighted_score_of_blanket_height_and_flow_variation
+    required_signals:
+      - sludge_blanket_level
+      - clarifier_flow
+
+  - id: svi
+    name: 污泥体积指数
+    category: separation
+    level: process_stage
+    unit: mL_per_g
+    aggregation: daily
+    purpose: Track settleability and bulking risk.
+    required_signals:
+      - svi_lab
+
+  - id: ras_ratio
+    name: 回流污泥比
+    category: operations
+    level: parallel_unit
+    unit: ratio
+    aggregation: hourly
+    purpose: Evaluate solids return sufficiency.
+    formula: ras_flow / unit_influent_flow
+    required_signals:
+      - ras_flow
+      - unit_flow
+
+  - id: wastage_rate
+    name: 排泥强度
+    category: operations
+    level: process_stage
+    unit: m3_per_d
+    aggregation: daily
+    purpose: Support sludge age and solids inventory management.
+    required_signals:
+      - waste_sludge_flow
+
+  - id: operator_response_time
+    name: 告警响应时间
+    category: operations
+    level: plant
+    unit: min
+    aggregation: weekly
+    purpose: Measure operational efficiency improvement from the system.
+    formula: avg(alert_ack_time - alert_trigger_time)
+    required_signals:
+      - alert_trigger_time
+      - alert_ack_time

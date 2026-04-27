@@ -1,0 +1,372 @@
+version: 1.0.0
+name: a2o-diagnostic-rules
+description: >
+  Rule catalog for process diagnosis, threshold prewarnings, data-quality
+  alerts, and peer-line comparison in the A2O smart analysis system.
+
+rule_engine_policies:
+  evaluation_interval: 15m
+  peer_comparison_baseline: same_scenario_same_temperature_same_load
+  alert_dedup_window: 2h
+  incident_grouping_key:
+    - plant_id
+    - stage_id
+    - unit_id
+    - zone_id
+    - rule_id
+
+rules:
+  - id: dq_sensor_frozen
+    type: data_quality
+    severity: high
+    applies_to: all_levels
+    trigger:
+      logic: signal_unchanged_for_duration
+      duration: 30m
+    evidence:
+      - monitored_signal
+    diagnosis: 仪表疑似卡值，相关分析结果可信度下降。
+    suggested_actions:
+      - 校验仪表通讯与供电状态
+      - 对相关 KPI 打上 estimated 或 invalid 标记
+
+  - id: dq_online_lab_drift
+    type: data_quality
+    severity: medium
+    applies_to: plant_or_process_stage
+    trigger:
+      logic: abs(online_value - lab_value) > configured_bias_limit for 3 samples
+    evidence:
+      - online_analyzer_value
+      - lab_value
+    diagnosis: 在线仪表与化验存在持续偏差。
+    suggested_actions:
+      - 安排校准
+      - 暂时使用化验结果修正合规判断
+
+  - id: anaerobic_oxygen_intrusion
+    type: threshold_prewarning
+    severity: high
+    applies_to: zone_slice
+    zone_type: anaerobic
+    trigger:
+      logic: zone_do_avg_15m > 0.2 for 30m
+    evidence:
+      - zone_do
+      - return_flows
+    diagnosis: 厌氧段有带氧风险，可能破坏释磷条件。
+    likely_causes:
+      - 回流带氧过高
+      - 混合液串气
+      - 仪表异常
+    suggested_actions:
+      - 核查回流组织
+      - 排查局部曝气或串气
+      - 校验 DO 仪表
+
+  - id: anaerobic_nitrate_intrusion
+    type: process_diagnosis
+    severity: high
+    applies_to: zone_slice
+    zone_type: anaerobic
+    trigger:
+      logic: zone_no3_n > 2.0 and internal_recycle_ratio_above_target
+    evidence:
+      - zone_no3_n
+      - internal_recycle_flow
+      - ras_flow
+    diagnosis: 厌氧段被硝酸盐污染，释磷条件可能失真。
+    likely_causes:
+      - 内回流过大
+      - 回流组织不合理
+    suggested_actions:
+      - 检查内回流比
+      - 检查回流落点
+
+  - id: anaerobic_low_phosphorus_release
+    type: process_diagnosis
+    severity: medium
+    applies_to: zone_slice
+    zone_type: anaerobic
+    trigger:
+      logic: phosphorus_release_indicator <= 0 and tp_removal_efficiency_trending_down
+    evidence:
+      - anaerobic_inlet_tp
+      - anaerobic_outlet_tp
+      - effluent_tp
+    diagnosis: 厌氧段释磷趋势不足，生物除磷能力可能受限。
+    likely_causes:
+      - 厌氧环境不足
+      - 可利用碳源不足
+    suggested_actions:
+      - 核查回流带硝与 DO
+      - 评估碳源分配
+
+  - id: anoxic_do_carryover
+    type: threshold_prewarning
+    severity: high
+    applies_to: zone_slice
+    zone_type: anoxic
+    trigger:
+      logic: zone_do_avg_15m > 0.5 for 30m
+    evidence:
+      - zone_do
+      - mixer_run_state
+    diagnosis: 缺氧段 DO 偏高，反硝化可能受抑制。
+    likely_causes:
+      - 上游曝气串入
+      - 搅拌和水力组织异常
+    suggested_actions:
+      - 排查串氧路径
+      - 核查搅拌运行和液位工况
+
+  - id: anoxic_carbon_limitation
+    type: process_diagnosis
+    severity: medium
+    applies_to: zone_slice
+    zone_type: anoxic
+    trigger:
+      logic: carbon_to_nitrate_proxy < configured_min and anoxic_outlet_no3_n_high
+    evidence:
+      - carbon_to_nitrate_proxy
+      - anoxic_outlet_no3_n
+    diagnosis: 缺氧段碳源不足，反硝化效率受限。
+    likely_causes:
+      - 进水可生化碳不足
+      - 碳源分配不合理
+    suggested_actions:
+      - 优化前端碳源分配
+      - 评估外加碳源策略
+
+  - id: anoxic_internal_recycle_high
+    type: threshold_prewarning
+    severity: medium
+    applies_to: zone_slice
+    zone_type: anoxic
+    trigger:
+      logic: internal_recycle_ratio > configured_upper_limit for 1h
+    evidence:
+      - internal_recycle_flow
+      - influent_flow
+    diagnosis: 内回流过高，可能导致缺氧段负担过重和带氧风险升高。
+    suggested_actions:
+      - 复核内回流设定区间
+      - 结合 TN 和 DO 变化综合判断
+
+  - id: anoxic_internal_recycle_low
+    type: threshold_prewarning
+    severity: medium
+    applies_to: zone_slice
+    zone_type: anoxic
+    trigger:
+      logic: internal_recycle_ratio < configured_lower_limit for 1h
+    evidence:
+      - internal_recycle_flow
+      - influent_flow
+    diagnosis: 内回流偏低，硝酸盐回送不足，反硝化可能不充分。
+    suggested_actions:
+      - 核查内回流设备状态
+      - 检查 TN 去除趋势
+
+  - id: oxic_under_aeration
+    type: process_diagnosis
+    severity: high
+    applies_to: zone_slice
+    zone_type: oxic
+    trigger:
+      logic: zone_do_avg_15m < configured_min and outlet_nh4_n_rising
+    evidence:
+      - zone_do
+      - oxic_outlet_nh4_n
+      - blower_frequency
+    diagnosis: 好氧段供氧不足，存在氨氮风险。
+    likely_causes:
+      - 风量不足
+      - 风机受限
+      - 污泥龄过低
+    suggested_actions:
+      - 提升供氧并确认风机状态
+      - 检查 MLSS 与 SRT
+
+  - id: oxic_over_aeration
+    type: optimization_opportunity
+    severity: medium
+    applies_to: zone_slice
+    zone_type: oxic
+    trigger:
+      logic: zone_do_avg_15m > configured_high and effluent_nh4_n_stable_low for 2h
+    evidence:
+      - zone_do
+      - effluent_nh4_n
+      - blower_power_kw
+    diagnosis: 好氧段可能存在过曝气，具备节能空间。
+    suggested_actions:
+      - 试探性下调风量区间
+      - 观察 NH4-N 与 DO 响应
+
+  - id: oxic_profile_imbalance
+    type: process_diagnosis
+    severity: medium
+    applies_to: zone_slice
+    zone_type: oxic
+    trigger:
+      logic: oxic_front_do_low and oxic_rear_do_high for 1h
+    evidence:
+      - oxic_front_do
+      - oxic_mid_do
+      - oxic_rear_do
+    diagnosis: 好氧前后段供氧不均，可能前端供氧不足、末端过量。
+    suggested_actions:
+      - 调整阀门开度和配风策略
+      - 复核曝气分区控制逻辑
+
+  - id: nitrification_srt_risk
+    type: process_diagnosis
+    severity: high
+    applies_to: process_stage
+    trigger:
+      logic: srt_estimate < seasonal_nitrification_minimum for 2d
+    evidence:
+      - srt_estimate
+      - mixed_liquor_temperature
+      - effluent_nh4_n
+    diagnosis: 污泥龄不足，硝化稳定性存在风险。
+    suggested_actions:
+      - 调整排泥策略
+      - 结合 MLSS 和温度评估目标 SRT
+
+  - id: blower_energy_high_peer
+    type: peer_comparison
+    severity: medium
+    applies_to: parallel_unit
+    trigger:
+      logic: unit_energy_intensity > peer_average * 1.15 under same scenario
+    evidence:
+      - unit_energy_intensity
+      - peer_group_average
+      - scenario_label
+    diagnosis: 平行单元能耗显著高于同工况均值。
+    likely_causes:
+      - 风机效率偏低
+      - 过曝气
+      - 仪表偏差
+    suggested_actions:
+      - 检查风机工况和曝气控制设定
+      - 对比同类线 DO 与 NH4-N
+
+  - id: unit_quality_worse_than_peer
+    type: peer_comparison
+    severity: high
+    applies_to: parallel_unit
+    trigger:
+      logic: unit_stability_score < peer_average - configured_gap for 1d
+    evidence:
+      - unit_stability_score
+      - peer_group_average
+    diagnosis: 平行单元出水稳定性低于同类单元。
+    suggested_actions:
+      - 查看单元内厌氧/缺氧/好氧各段分数
+      - 结合设备和仪表状态进行归因
+
+  - id: peer_fake_difference_instrument_suspect
+    type: peer_comparison
+    severity: medium
+    applies_to: parallel_unit
+    trigger:
+      logic: peer_gap_large and physical_process_indicators_inconsistent
+    evidence:
+      - unit_effluent_quality
+      - unit_energy_intensity
+      - data_quality_flags
+    diagnosis: 平行单元差异可能源于仪表偏差而非真实工艺差异。
+    suggested_actions:
+      - 优先核查相关仪表
+      - 标记结果为 needs_review
+
+  - id: clarifier_blanket_rising
+    type: threshold_prewarning
+    severity: high
+    applies_to: parallel_unit
+    trigger:
+      logic: sludge_blanket_level_rising and surface_loading_high
+    evidence:
+      - sludge_blanket_level
+      - clarifier_flow
+    diagnosis: 二沉池污泥界面升高，存在跑泥风险。
+    suggested_actions:
+      - 核查回流污泥和排泥策略
+      - 关注出水 SS
+
+  - id: sludge_bulking_risk
+    type: process_diagnosis
+    severity: medium
+    applies_to: process_stage
+    trigger:
+      logic: svi_lab > configured_limit for 2d
+    evidence:
+      - svi_lab
+      - sv30
+      - effluent_ss
+    diagnosis: 污泥膨胀风险上升，沉降性能变差。
+    suggested_actions:
+      - 复核 DO、负荷和污泥龄
+      - 关注二沉池运行状态
+
+  - id: return_sludge_low
+    type: threshold_prewarning
+    severity: medium
+    applies_to: parallel_unit
+    trigger:
+      logic: ras_ratio < configured_min for 1h
+    evidence:
+      - ras_flow
+      - unit_flow
+    diagnosis: 回流污泥比偏低，固体回送不足。
+    suggested_actions:
+      - 检查回流泵可用率
+      - 核查污泥界面和 MLSS
+
+  - id: waste_sludge_abnormal
+    type: threshold_prewarning
+    severity: medium
+    applies_to: process_stage
+    trigger:
+      logic: wastage_rate deviates from target_band for 2d
+    evidence:
+      - waste_sludge_flow
+      - srt_estimate
+    diagnosis: 排泥策略偏离目标，可能影响污泥龄和生化稳定性。
+    suggested_actions:
+      - 复核班组排泥执行情况
+      - 结合 SRT 做调整
+
+  - id: alarm_response_delayed
+    type: operations
+    severity: low
+    applies_to: plant
+    trigger:
+      logic: operator_response_time > configured_target
+    evidence:
+      - alert_trigger_time
+      - alert_ack_time
+    diagnosis: 告警处置响应偏慢，运维效率有改进空间。
+    suggested_actions:
+      - 优化告警分级
+      - 将相似告警聚合
+
+incident_output:
+  fields:
+    - incident_id
+    - rule_id
+    - severity
+    - plant_id
+    - stage_id
+    - unit_id
+    - zone_id
+    - start_time
+    - end_time
+    - diagnosis
+    - likely_causes
+    - suggested_actions
+    - confidence_score
+    - evidence_summary

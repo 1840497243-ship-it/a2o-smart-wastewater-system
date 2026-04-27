@@ -1,0 +1,240 @@
+version: 1.0.0
+name: data-foundation-contracts
+description: >
+  Data source definitions, naming standards, time alignment policies, and
+  data-quality rules for the A2O smart analysis system.
+
+source_domains:
+  - id: scada_process
+    description: Real-time process telemetry from SCADA, DCS, or PLC.
+    primary_signals:
+      - flow
+      - level
+      - valve_position
+      - pump_frequency
+      - blower_frequency
+      - dissolved_oxygen
+      - oxidation_reduction_potential
+      - ph
+      - temperature
+    expected_frequency: 10s_to_60s
+    storage_class: raw_timeseries
+
+  - id: online_analyzer
+    description: Online water quality analyzers.
+    primary_signals:
+      - nh4_n
+      - no3_n
+      - tn
+      - tp
+      - ss
+      - cod
+      - toc
+      - mlss
+    expected_frequency: 5m_to_60m
+    storage_class: validated_timeseries
+
+  - id: laboratory
+    description: Shift-based or daily laboratory measurements.
+    primary_signals:
+      - cod
+      - bod
+      - ss
+      - nh4_n
+      - tn
+      - tp
+      - svi
+      - sv30
+      - ras_concentration
+    expected_frequency: shift_to_daily
+    storage_class: sampled_measurements
+
+  - id: equipment_run
+    description: Equipment availability, runtime, power, faults, and switching.
+    primary_signals:
+      - run_state
+      - ready_state
+      - fault_state
+      - power_kw
+      - runtime_h
+      - start_count
+    expected_frequency: event_or_1m
+    storage_class: equipment_state
+
+  - id: operation_event
+    description: Manual operation logs, alarms, maintenance, and scenario labels.
+    primary_signals:
+      - alarm_event
+      - maintenance_event
+      - operator_shift
+      - weather_label
+      - rain_event
+      - influent_shock_label
+    expected_frequency: event_based
+    storage_class: events
+
+tag_naming_standard:
+  pattern: PLANT.STAGE.UNIT.ZONE.ASSET.SIGNAL
+  examples:
+    - PLANTA.BIO.LINE1.ANA.MIXER01.RUN
+    - PLANTA.BIO.LINE1.OX.DO01.PV
+    - PLANTA.SEC.L2.CLARIFIER01.SLUDGEBLANKET.PV
+  required_register_columns:
+    - tag_code
+    - chinese_name
+    - english_name
+    - source_domain
+    - plant_id
+    - stage_id
+    - unit_id
+    - zone_id
+    - equipment_id
+    - signal_code
+    - engineering_unit
+    - collection_frequency
+    - data_type
+    - aggregation_class
+    - low_limit
+    - high_limit
+    - owner_team
+
+canonical_dimensions:
+  measurement_record:
+    required:
+      - timestamp
+      - plant_id
+      - source_domain
+      - signal_code
+      - value
+      - quality_flag
+    recommended:
+      - stage_id
+      - unit_id
+      - zone_id
+      - equipment_id
+      - sample_method
+      - batch_id
+      - source_system
+  event_record:
+    required:
+      - event_time
+      - plant_id
+      - source_domain
+      - event_type
+      - severity
+      - quality_flag
+    recommended:
+      - stage_id
+      - unit_id
+      - zone_id
+      - equipment_id
+      - event_text
+      - acknowledged_by
+
+time_alignment_policy:
+  canonical_buckets:
+    realtime_bucket: 1m
+    operational_bucket: 5m
+    diagnostic_bucket: 15m
+    reporting_bucket: 1h
+    daily_bucket: 1d
+  alignment_rules:
+    analog_continuous:
+      examples:
+        - dissolved_oxygen
+        - ph
+        - temperature
+        - flow
+      resample_method: time_weighted_average
+      gap_fill_policy: forward_fill_up_to_5m
+      stale_limit: 10m
+    totalizing_or_energy:
+      examples:
+        - power_kw
+        - runtime_h
+        - energy_kwh
+      resample_method: sum_or_delta
+      gap_fill_policy: no_fill
+      stale_limit: 15m
+    state_or_alarm:
+      examples:
+        - run_state
+        - fault_state
+        - alarm_event
+      resample_method: last_known_state
+      gap_fill_policy: forward_fill_up_to_60m
+      stale_limit: 60m
+    laboratory_sample:
+      examples:
+        - bod
+        - svi
+        - sv30
+      resample_method: hold_until_next_sample
+      gap_fill_policy: no_interpolation
+      stale_limit: 48h
+  lab_vs_online_reconciliation:
+    priority_rule: >
+      Use online analyzers for short-horizon alerts and trend recognition.
+      Use laboratory samples as the reference for compliance review and
+      calibration checks.
+    reconciliation_window: 2h
+
+scenario_labeling:
+  required_labels:
+    - dry_weather
+    - wet_weather
+    - influent_shock
+    - low_temperature
+    - maintenance_mode
+    - nighttime_low_flow
+  suggested_generation_logic:
+    wet_weather:
+      source: rain_event or flow_jump
+      rule: rainfall_detected_or_influent_flow_gt_1p3x_7d_median
+    low_temperature:
+      source: mixed_liquor_temperature
+      rule: temperature_lt_12c
+    influent_shock:
+      source: influent_load
+      rule: cod_or_ammonia_load_gt_1p5x_24h_baseline
+
+data_quality_rules:
+  - id: dq_missing
+    description: Missing record in expected collection interval.
+    severity: high
+  - id: dq_stale
+    description: Value not updated within stale_limit.
+    severity: high
+  - id: dq_frozen
+    description: Signal unchanged beyond configurable freeze duration.
+    severity: high
+  - id: dq_spike
+    description: Sudden jump beyond allowed rate-of-change.
+    severity: medium
+  - id: dq_out_of_range
+    description: Value outside engineering low/high limits.
+    severity: high
+  - id: dq_drift_suspect
+    description: Divergence between online analyzer and lab reference.
+    severity: medium
+
+quality_flag_values:
+  - valid
+  - estimated
+  - stale
+  - missing
+  - invalid
+
+minimum_mvp_sources:
+  - influent_flow
+  - effluent_flow
+  - influent_nh4_n
+  - effluent_nh4_n
+  - effluent_tn
+  - zone_do
+  - zone_orp
+  - blower_power_kw
+  - internal_recycle_flow
+  - ras_flow
+  - waste_sludge_flow
+  - clarifier_sludge_blanket_or_lab_substitute

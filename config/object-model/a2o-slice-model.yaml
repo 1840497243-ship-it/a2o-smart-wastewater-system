@@ -1,0 +1,192 @@
+version: 1.0.0
+name: a2o-slice-model
+description: >
+  Canonical object hierarchy for slice-based analysis of A2O wastewater
+  treatment plants.
+
+object_hierarchy:
+  - level: plant
+    key: plant_id
+    description: Whole plant analysis object.
+    required_fields:
+      - plant_id
+      - plant_name
+      - design_capacity_m3d
+      - effluent_standard
+      - timezone
+    optional_fields:
+      - owner
+      - location
+      - service_population
+
+  - level: process_stage
+    key: stage_id
+    parent_level: plant
+    description: Process-level object for treatment chain analysis.
+    allowed_stage_types:
+      - pre_treatment
+      - primary_sedimentation
+      - biological_a2o
+      - secondary_sedimentation
+      - tertiary_treatment
+      - sludge_line
+    required_fields:
+      - stage_id
+      - plant_id
+      - stage_name
+      - stage_type
+      - sequence_no
+
+  - level: parallel_unit
+    key: unit_id
+    parent_level: process_stage
+    description: Parallel process train or line used for peer comparison.
+    required_fields:
+      - unit_id
+      - stage_id
+      - plant_id
+      - unit_name
+      - design_flow_share_pct
+      - enabled
+    optional_fields:
+      - unit_group
+      - commissioning_date
+
+  - level: zone_slice
+    key: zone_id
+    parent_level: parallel_unit
+    description: Lowest-level slice used for anaerobic/anoxic/oxic analysis.
+    allowed_zone_types:
+      - anaerobic
+      - anoxic
+      - oxic
+      - oxic_front
+      - oxic_mid
+      - oxic_rear
+      - secondary_settling
+    required_fields:
+      - zone_id
+      - plant_id
+      - stage_id
+      - unit_id
+      - zone_name
+      - zone_type
+      - sequence_no
+      - active_volume_m3
+    optional_fields:
+      - design_hydraulic_retention_h
+      - aeration_control_group
+      - mixer_group
+
+analysis_keys:
+  mandatory_dimensions:
+    - plant_id
+    - time_bucket
+  optional_dimensions_by_level:
+    plant: []
+    process_stage:
+      - stage_id
+    parallel_unit:
+      - stage_id
+      - unit_id
+    zone_slice:
+      - stage_id
+      - unit_id
+      - zone_id
+  derived_key:
+    name: slice_key
+    expression: plant_id|stage_id|unit_id|zone_id|time_bucket
+
+comparison_profiles:
+  - id: same_day
+    description: Compare units under the same calendar day.
+  - id: same_load
+    description: Compare units normalized by hydraulic or pollutant load.
+  - id: same_temperature
+    description: Compare units under similar mixed liquor temperature.
+  - id: same_scenario
+    description: Compare units under the same operating scenario label.
+
+master_data_registers:
+  - plant_register
+  - stage_register
+  - unit_register
+  - zone_register
+  - tag_mapping_register
+  - equipment_mapping_register
+
+mapping_rules:
+  telemetry_point:
+    assign_to_lowest_available_object: true
+    required_dimensions:
+      - plant_id
+      - source_system
+      - signal_code
+    recommended_dimensions:
+      - stage_id
+      - unit_id
+      - zone_id
+      - equipment_id
+  lab_sample:
+    assign_by_sampling_location: true
+    required_dimensions:
+      - plant_id
+      - sample_location_code
+      - sample_time
+  equipment_event:
+    assign_by_equipment_register: true
+    required_dimensions:
+      - plant_id
+      - equipment_id
+      - event_time
+
+sample_site_template:
+  plant:
+    plant_id: PLANT_A
+    plant_name: Example A2O WWTP
+    design_capacity_m3d: 80000
+    effluent_standard: class_1a
+    timezone: Asia/Shanghai
+  process_stages:
+    - stage_id: BIO
+      stage_name: Biological A2O
+      stage_type: biological_a2o
+      sequence_no: 30
+  parallel_units:
+    - unit_id: BIO_L1
+      plant_id: PLANT_A
+      stage_id: BIO
+      unit_name: Bio Line 1
+      design_flow_share_pct: 50
+      enabled: true
+    - unit_id: BIO_L2
+      plant_id: PLANT_A
+      stage_id: BIO
+      unit_name: Bio Line 2
+      design_flow_share_pct: 50
+      enabled: true
+  zone_slices:
+    - zone_id: BIO_L1_ANA
+      plant_id: PLANT_A
+      stage_id: BIO
+      unit_id: BIO_L1
+      zone_name: Anaerobic
+      zone_type: anaerobic
+      sequence_no: 1
+      active_volume_m3: 1200
+    - zone_id: BIO_L1_ANX
+      plant_id: PLANT_A
+      stage_id: BIO
+      unit_id: BIO_L1
+      zone_name: Anoxic
+      zone_type: anoxic
+      sequence_no: 2
+      active_volume_m3: 1800
+    - zone_id: BIO_L1_OX
+      plant_id: PLANT_A
+      stage_id: BIO
+      unit_id: BIO_L1
+      zone_name: Oxic
+      zone_type: oxic
+      sequence_no: 3
+      active_volume_m3: 3600
